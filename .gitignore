@@ -1,0 +1,6 @@
+.env*
+__pycache__/
+.venv/
+*.zip
+screenshots/*.png
+.DS_Store

@@ -1,0 +1,29 @@
+version: 0.2
+env:
+  shell: bash
+phases:
+  pre_build:
+    on-failure: ABORT
+    commands:
+      - |
+        set -euo pipefail
+        ref="${CODEBUILD_WEBHOOK_HEAD_REF:?Release tag webhook required}"
+        [[ "$ref" =~ ^refs/tags/v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || exit 1
+        version="${ref#refs/tags/v}"
+        account=$(aws sts get-caller-identity --query Account --output text)
+        registry="$account.dkr.ecr.$AWS_DEFAULT_REGION.amazonaws.com"
+        export IMAGE="$registry/coworking:$version"
+        echo "Building $ref from $CODEBUILD_RESOLVED_SOURCE_VERSION"
+        aws ecr get-login-password --region "$AWS_DEFAULT_REGION" | docker login --username AWS --password-stdin "$registry"
+  build:
+    on-failure: ABORT
+    commands:
+      - docker build --pull --label "org.opencontainers.image.revision=$CODEBUILD_RESOLVED_SOURCE_VERSION" -t "$IMAGE" .
+      - docker run --rm -e DB_USERNAME=test -e DB_PASSWORD=test "$IMAGE" python -c 'from app import app; assert app.test_client().get("/health_check").data == b"ok"'
+  post_build:
+    commands:
+      - |
+        set -eu
+        test "$CODEBUILD_BUILD_SUCCEEDING" = 1
+        docker push "$IMAGE"
+        echo "Published $IMAGE via $CODEBUILD_WEBHOOK_HEAD_REF"
