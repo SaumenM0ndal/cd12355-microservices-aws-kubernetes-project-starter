@@ -1,56 +1,51 @@
-apiVersion: v1
-kind: Service
-metadata:
-  name: coworking
-spec:
-  type: LoadBalancer
-  selector:
-    service: coworking
-  ports:
-  - name: "5153"
-    protocol: TCP
-    port: 5153
-    targetPort: 5153
----
 apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: coworking
-  labels:
-    name: coworking
 spec:
   replicas: 1
+  revisionHistoryLimit: 3
   selector:
-    matchLabels:
-      service: coworking
+    matchLabels: {app: coworking}
   template:
     metadata:
-      labels:
-        service: coworking
+      labels: {app: coworking}
     spec:
+      automountServiceAccountToken: false
+      securityContext:
+        seccompProfile: {type: RuntimeDefault}
       containers:
-      - name: coworking
-        image: <DOCKER_IMAGE_URI_FROM_ECR>
-        imagePullPolicy: IfNotPresent
-        livenessProbe:
-          httpGet:
-            path: /health_check
-            port: 5153
-          initialDelaySeconds: 5
-          timeoutSeconds: 2
-        readinessProbe:
-          httpGet:
-            path: "/readiness_check"
-            port: 5153
-          initialDelaySeconds: 5
-          timeoutSeconds: 5
-        envFrom:
-        - configMapRef:
-            name: <NAME OF THE ConfigMap>
-        env:
-        - name: DB_PASSWORD
-          valueFrom:
-            secretKeyRef:
-              name: <NAME OF THE Secret>
-              key: <THE KEY FROM Secret WHICH has THE ENCODED PASSWORD>
-      restartPolicy: Always
+        - name: coworking
+          image: ${IMAGE}
+          imagePullPolicy: IfNotPresent
+          ports:
+            - {name: http, containerPort: 5153}
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001
+            allowPrivilegeEscalation: false
+            capabilities: {drop: ["ALL"]}
+            readOnlyRootFilesystem: true
+          volumeMounts:
+            - {name: tmp, mountPath: /tmp}
+          envFrom:
+            - configMapRef: {name: coworking-config}
+          env:
+            - name: DB_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: coworking-db, key: DB_PASSWORD}
+          resources:
+            requests: {cpu: 100m, memory: 128Mi}
+            limits: {cpu: 500m, memory: 384Mi}
+          livenessProbe:
+            httpGet: {path: /health_check, port: http}
+            initialDelaySeconds: 10
+            periodSeconds: 15
+            timeoutSeconds: 3
+          readinessProbe:
+            httpGet: {path: /readiness_check, port: http}
+            periodSeconds: 5
+            timeoutSeconds: 3
+      volumes:
+        - name: tmp
+          emptyDir: {}
