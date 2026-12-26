@@ -1,0 +1,6 @@
+apiVersion: v2
+name: coworking-postgres
+description: Reproducible PostgreSQL fixture for the analytics lab
+type: application
+version: 1.0.0
+appVersion: "16"
